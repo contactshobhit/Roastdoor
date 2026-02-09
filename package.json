@@ -1,7 +1,8 @@
 {
-  "name": "roastdoor-app",
-  "version": "0.1.0",
+  "name": "roastdoor",
+  "version": "1.0.0",
   "private": true,
+  "description": "Glassdoor-style birthday roasts from people who know you too well",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -9,6 +10,8 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@upstash/ratelimit": "^2.0.8",
+    "@vercel/kv": "^3.0.0",
     "next": "16.1.6",
     "react": "19.2.3",
     "react-dom": "19.2.3"

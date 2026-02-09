@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Roastdoor — Birthday Roasts from Your Friends</title>
+  <meta name="description" content="Glassdoor-style birthday roasts from people who know you too well" />
+  <meta property="og:title" content="Roastdoor 🔥" />
+  <meta property="og:description" content="Anonymous birthday roasts from your friends. It's a roast, not a burn — everyone leaves smiling." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔥</text></svg>" />
+
+  <!-- React + Babel for standalone rendering -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+
+  <!-- Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700&family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet" />
+
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body, #root { height: 100%; }
+    body { background: #0a0a0a; font-family: 'Outfit', sans-serif; color: #e0dbd2; -webkit-font-smoothing: antialiased; }
+    ::placeholder { color: #444; }
+    textarea:focus, input:focus { outline: none; border-color: #FF6B35 !important; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes slideDown { from { opacity: 0; transform: translateY(-16px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #333; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useCallback } = React;
+
+    // ════════════════════════════════════════════════════════
+    //  UTILS
+    // ════════════════════════════════════════════════════════
+    const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36);
+    const joinCodeGen = () => (Math.random().toString(36).slice(2) + "000000").slice(0, 6).toUpperCase();
+    const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+
+    const formatDate = (d) => {
+      if (!d) return "Not set";
+      const [m, dd] = d.split("-");
+      return MONTHS[parseInt(m) - 1] + " " + parseInt(dd);
+    };
+
+    const daysUntilBirthday = (mmdd) => {
+      if (!mmdd) return 999;
+      const [m, d] = mmdd.split("-").map(Number);
+      const now = new Date();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      let next = new Date(now.getFullYear(), m - 1, d);
+      if (next < today) next = new Date(now.getFullYear() + 1, m - 1, d);
+      return Math.round((next - today) / 86400000);
+    };
+
+    // ════════════════════════════════════════════════════════
+    //  STORAGE — localStorage based for standalone deployment
+    // ════════════════════════════════════════════════════════
+    const DB = {
+      _get(key) { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : null; } catch { return null; } },
+      _set(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch {} },
+
+      getUser(phone)        { return DB._get("rd:user:" + phone); },
+      setUser(phone, data)  { DB._set("rd:user:" + phone, data); },
+      getGroup(gid)         { return DB._get("rd:group:" + gid); },
+      setGroup(gid, data)   { DB._set("rd:group:" + gid, data); },
+      getRoasts(gid)        { return DB._get("rd:roasts:" + gid) || { roasts: [] }; },
+      setRoasts(gid, data)  { DB._set("rd:roasts:" + gid, data); },
+      getCodeIndex()        { return DB._get("rd:code-index") || {}; },
+      setCodeIndex(data)    { DB._set("rd:code-index", data); },
+      getSession()          { try { return localStorage.getItem("rd:session"); } catch { return null; } },
+      setSession(phone)     { try { localStorage.setItem("rd:session", phone); } catch {} },
+      clearSession()        { try { localStorage.removeItem("rd:session"); } catch {} },
+    };
+
+    // ════════════════════════════════════════════════════════
+    //  WhatsApp — native links, opens the app
+    // ════════════════════════════════════════════════════════
+    const waShare = (text) => {
+      window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank");
+    };
+
+    const shareInvite = (group) => {
+      waShare('🔥 You\'re invited to join "' + group.name + '" on Roastdoor!\n\nJoin Code: ' + group.joinCode + '\n\nDrop anonymous Glassdoor-style reviews on your friends\' birthdays. It\'s a roast, not a burn.\n\n👉 ' + window.location.href);
+    };
+
+    const shareReview = (review, bdName, gName) => {
+      const stars = "★".repeat(review.stars) + "☆".repeat(5 - review.stars);
+      waShare(stars + ' — "' + review.headline + '"\n\n✅ Pros: ' + review.pros + '\n❌ Cons: ' + review.cons + (review.advice ? '\n💡 Advice: ' + review.advice : '') + '\n\n— Anonymous review of ' + bdName + ' on Roastdoor (' + gName + ')\n\n👉 ' + window.location.href);
+    };
+
+    // ════════════════════════════════════════════════════════
+    //  SMALL COMPONENTS
+    // ════════════════════════════════════════════════════════
+    const Stars = ({ count, size = 16 }) => (
+      <span style={{ letterSpacing: 2 }}>
+        {[1,2,3,4,5].map(i => <span key={i} style={{ color: i <= count ? "#FF6B35" : "#2a2a2a", fontSize: size }}>★</span>)}
+      </span>
+    );
+
+    const StarPicker = ({ value, onChange }) => (
+      <div style={{ display: "flex", gap: 6, justifyContent: "center", margin: "8px 0" }}>
+        {[1,2,3,4,5].map(n => (
+          <button key={n} onClick={() => onChange(n)} style={{
+            background: "none", border: "none", fontSize: 34, cursor: "pointer",
+            color: n <= value ? "#FF6B35" : "#2a2a2a", padding: 2,
+          }}>★</button>
+        ))}
+      </div>
+    );
+
+    const Pill = ({ children, color = "#FF6B35" }) => (
+      <span style={{
+        display: "inline-block", padding: "3px 10px", borderRadius: 20,
+        fontSize: 11, fontWeight: 600, color, background: color + "18", border: "1px solid " + color + "30",
+      }}>{children}</span>
+    );
+
+    const Toast = ({ msg }) => msg ? (
+      <div style={{
+        position: "fixed", top: 16, left: "50%", transform: "translateX(-50%)", zIndex: 999,
+        background: "#FF6B35", color: "#fff", padding: "10px 24px", borderRadius: 14,
+        fontSize: 13, fontWeight: 600, boxShadow: "0 4px 20px rgba(255,107,53,0.4)",
+        animation: "slideDown 0.3s ease",
+      }}>{msg}</div>
+    ) : null;
+
+    // ════════════════════════════════════════════════════════
+    //  REVIEW CARD
+    // ════════════════════════════════════════════════════════
+    const ReviewCard = ({ review, reply, isBdayPerson, isArchived, onReply, gName, bdName }) => {
+      const [rt, setRt] = useState("");
+      const [showR, setShowR] = useState(false);
+      return (
+        <div style={S.reviewCard}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <Stars count={review.stars} />
+            <span style={{ fontStyle: "italic", color: "#bbb", fontSize: 14 }}>— "{review.headline}"</span>
+          </div>
+          <div style={{ marginTop: 14 }}>
+            <div style={S.rRow}><span style={S.rLbl}>✅ Pros:</span><span style={S.rTxt}>{review.pros}</span></div>
+            <div style={S.rRow}><span style={S.rLbl}>❌ Cons:</span><span style={S.rTxt}>{review.cons}</span></div>
+            {review.advice && <div style={S.rRow}><span style={S.rLbl}>💡 Advice:</span><span style={S.rTxt}>{review.advice}</span></div>}
+          </div>
+          {reply && (
+            <div style={S.hrReply}>
+              <div style={{ fontSize: 11, color: "#7B9BFF", fontWeight: 700, letterSpacing: 1, textTransform: "uppercase" }}>💼 Management Response</div>
+              <p style={{ color: "#aab8d4", fontStyle: "italic", fontSize: 14, marginTop: 6, lineHeight: 1.6 }}>"{reply}"</p>
+            </div>
+          )}
+          {isBdayPerson && !reply && !isArchived && (
+            showR ? (
+              <div style={{ marginTop: 12 }}>
+                <textarea style={S.textarea} rows={2} placeholder="Write your HR-style response..."
+                  value={rt} onChange={e => setRt(e.target.value)} />
+                <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+                  <button style={S.smallPrimary} onClick={() => { onReply(rt); setShowR(false); setRt(""); }}>Submit</button>
+                  <button style={S.ghostBtn} onClick={() => setShowR(false)}>Cancel</button>
+                </div>
+              </div>
+            ) : (
+              <button style={S.replyTrigger} onClick={() => setShowR(true)}>💼 Write HR Response</button>
+            )
+          )}
+          <button style={S.shareBtn} onClick={() => shareReview(review, bdName, gName)}>📲 Share on WhatsApp</button>
+        </div>
+      );
+    };
+
+    // ════════════════════════════════════════════════════════
+    //  MAIN APP
+    // ════════════════════════════════════════════════════════
+    function Roastdoor() {
+      const [user, setUser] = useState(null);
+      const [authStep, setAuthStep] = useState("phone");
+      const [phoneInput, setPhoneInput] = useState("");
+      const [nameInput, setNameInput] = useState("");
+      const [screen, setScreen] = useState("home");
+      const [activeGroupId, setActiveGroupId] = useState(null);
+      const [activeRoastId, setActiveRoastId] = useState(null);
+      const [groupData, setGroupData] = useState(null);
+      const [roastsData, setRoastsData] = useState(null);
+      const [groups, setGroups] = useState([]);
+      const [loading, setLoading] = useState(true);
+      const [note, setNote] = useState(null);
+      const [form, setForm] = useState({});
+      const [bdInput, setBdInput] = useState("");
+      const [showBd, setShowBd] = useState(false);
+      const [tab, setTab] = useState("active");
+
+      const notify = (msg) => { setNote(msg); setTimeout(() => setNote(null), 2500); };
+
+      // Session restore
+      useEffect(() => {
+        const phone = DB.getSession();
+        if (phone) {
+          const u = DB.getUser(phone);
+          if (u) { setUser(u); setAuthStep("done"); }
+        }
+        setLoading(false);
+      }, []);
+
+      // Auth
+      const handlePhoneSubmit = () => {
+        const phone = phoneInput.replace(/\D/g, "");
+        if (phone.length < 10) return notify("Enter a valid phone number");
+        const existing = DB.getUser(phone);
+        if (existing) {
+          setUser(existing); setAuthStep("done"); DB.setSession(phone);
+          notify("Welcome back, " + existing.name + "!");
+        } else {
+          setAuthStep("name");
+        }
+      };
+
+      const handleRegister = () => {
+        if (!nameInput.trim()) return notify("Enter your name");
+        const phone = phoneInput.replace(/\D/g, "");
+        const u = { phone, name: nameInput.trim(), groupIds: [] };
+        DB.setUser(phone, u); DB.setSession(phone);
+        setUser(u); setAuthStep("done");
+        notify("Welcome to Roastdoor! 🔥");
+      };
+
+      const logout = () => {
+        DB.clearSession(); setUser(null); setAuthStep("phone");
+        setPhoneInput(""); setNameInput(""); setScreen("home");
+        setActiveGroupId(null); setActiveRoastId(null);
+        setGroupData(null); setRoastsData(null); setGroups([]);
+        setForm({}); setBdInput(""); setShowBd(false); setTab("active");
+      };
+
+      // Load groups
+      const loadGroups = useCallback(() => {
+        if (!user) return;
+        setGroups(user.groupIds.map(gid => DB.getGroup(gid)).filter(Boolean));
+      }, [user]);
+
+      useEffect(() => { if (user) loadGroups(); }, [user, loadGroups]);
+
+      // Open group
+      const openGroup = (gid) => {
+        setGroupData(DB.getGroup(gid));
+        setRoastsData(DB.getRoasts(gid));
+        setActiveGroupId(gid);
+        setTab("active"); setBdInput(""); setShowBd(false);
+        setScreen("group");
+      };
+
+      const refreshGroup = () => {
+        if (!activeGroupId) return;
+        setGroupData(DB.getGroup(activeGroupId));
+        setRoastsData(DB.getRoasts(activeGroupId));
+      };
+
+      // Create group
+      const createGroup = () => {
+        const { groupName } = form;
+        if (!groupName?.trim()) return notify("Give your group a name");
+        const id = uid(), code = joinCodeGen();
+        const group = {
+          id, name: groupName.trim(), joinCode: code, createdBy: user.phone,
+          members: [{ phone: user.phone, name: user.name, birthday: null }],
+          createdAt: Date.now(),
+        };
+        DB.setGroup(id, group); DB.setRoasts(id, { roasts: [] });
+        const idx = DB.getCodeIndex(); idx[code] = id; DB.setCodeIndex(idx);
+        const u2 = { ...user, groupIds: [...user.groupIds, id] };
+        DB.setUser(user.phone, u2); setUser(u2);
+        setForm({}); openGroup(id);
+        notify("Group created! Share the join code 🎉");
+      };
+
+      // Join group
+      const joinGroup = () => {
+        const code = (form.joinCode || "").trim().toUpperCase();
+        if (!code) return notify("Enter a join code");
+        const idx = DB.getCodeIndex();
+        const gid = idx[code];
+        if (!gid) return notify("No group found with that code");
+        const group = DB.getGroup(gid);
+        if (!group) return notify("Group not found");
+        if (group.members.some(m => m.phone === user.phone)) {
+          openGroup(gid); return notify("You're already in this group!");
+        }
+        group.members.push({ phone: user.phone, name: user.name, birthday: null });
+        DB.setGroup(gid, group);
+        const u2 = { ...user, groupIds: [...user.groupIds, gid] };
+        DB.setUser(user.phone, u2); setUser(u2);
+        setForm({}); openGroup(gid);
+        notify("You're in! 🔥");
+      };
+
+      // Set birthday — syncs across ALL groups the user is in
+      const setBirthday = (mmdd) => {
+        if (!groupData) return;
+        // Update current group
+        const g = { ...groupData, members: groupData.members.map(m =>
+          m.phone === user.phone ? { ...m, birthday: mmdd } : m
+        )};
+        DB.setGroup(activeGroupId, g); setGroupData(g);
+        // Sync to all other groups
+        user.groupIds.forEach(gid => {
+          if (gid === activeGroupId) return;
+          const otherGroup = DB.getGroup(gid);
+          if (!otherGroup) return;
+          otherGroup.members = otherGroup.members.map(m =>
+            m.phone === user.phone ? { ...m, birthday: mmdd } : m
+          );
+          DB.setGroup(gid, otherGroup);
+        });
+        notify("Birthday saved! 🎂");
+      };
+
+      // Start roast
+      const startRoast = (member) => {
+        const rid = uid();
+        const roast = {
+          id: rid, groupId: activeGroupId,
+          birthdayPersonPhone: member.phone, birthdayPersonName: member.name,
+          status: "active", reviews: [], replies: {}, createdAt: Date.now(),
+        };
+        const data = DB.getRoasts(activeGroupId);
+        data.roasts.push(roast);
+        DB.setRoasts(activeGroupId, data);
+        setRoastsData(data); setActiveRoastId(rid); setScreen("roast");
+        notify("Roast started for " + member.name + "! 🔥");
+      };
+
+      // Submit review
+      const submitReview = () => {
+        const { stars, headline, pros, cons, advice } = form;
+        if (!headline?.trim() || !pros?.trim() || !cons?.trim()) return notify("Fill headline, pros & cons");
+        const data = DB.getRoasts(activeGroupId);
+        const roast = data.roasts.find(r => r.id === activeRoastId);
+        if (!roast) return notify("Roast not found");
+        if (roast.birthdayPersonPhone === user.phone) return notify("You can't review yourself!");
+        if (roast.reviews.some(r => r.authorPhone === user.phone)) return notify("You already submitted!");
+        roast.reviews.push({
+          id: uid(), authorPhone: user.phone,
+          stars: stars || 3, headline: headline.trim(), pros: pros.trim(),
+          cons: cons.trim(), advice: (advice || "").trim(), createdAt: Date.now(),
+        });
+        DB.setRoasts(activeGroupId, data);
+        setRoastsData(data); setForm({}); setScreen("roast");
+        notify("Review submitted anonymously! 🔥");
+      };
+
+      // Submit reply
+      const submitReply = (reviewId, text) => {
+        if (!text?.trim()) return;
+        const data = DB.getRoasts(activeGroupId);
+        const roast = data.roasts.find(r => r.id === activeRoastId);
+        if (!roast) return;
+        roast.replies[reviewId] = text.trim();
+        DB.setRoasts(activeGroupId, data); setRoastsData(data);
+        notify("HR has responded 📋");
+      };
+
+      // Archive
+      const archiveRoast = (rid) => {
+        const data = DB.getRoasts(activeGroupId);
+        const roast = data.roasts.find(r => r.id === rid);
+        if (roast) roast.status = "archived";
+        DB.setRoasts(activeGroupId, data); setRoastsData(data);
+        notify("Roast archived 📦");
+      };
+
+      // ──────────────────────────────────────────────────────
+      //  LOADING
+      // ──────────────────────────────────────────────────────
+      if (loading) return (
+        <div style={{ display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", height:"100vh" }}>
+          <div style={{ fontSize:56 }}>🔥</div>
+          <div style={{ fontFamily:"'Playfair Display',serif", fontSize:28, color:"#FF6B35", marginTop:12, animation:"pulse 1.5s infinite" }}>ROASTDOOR</div>
+        </div>
+      );
+
+      // ──────────────────────────────────────────────────────
+      //  AUTH SCREEN
+      // ──────────────────────────────────────────────────────
+      const AuthScreen = () => (
+        <div style={S.container}>
+          <div style={S.hero}>
+            <div style={{ fontSize:52, animation:"float 3s ease-in-out infinite" }}>🔥</div>
+            <h1 style={S.heroTitle}>ROASTDOOR</h1>
+            <p style={S.heroSub}>Glassdoor-style birthday roasts<br/>from people who know you too well</p>
+            <p style={S.tagline}>It's a roast, not a burn — everyone leaves smiling.</p>
+          </div>
+          <div style={S.card}>
+            {authStep === "phone" ? (
+              <div>
+                <h2 style={S.cardTitle}>Login with Phone</h2>
+                <p style={S.cardDesc}>Your phone identifies you. Friends see your name — but reviews are always anonymous.</p>
+                <label style={S.label}>Phone Number</label>
+                <input style={S.input} type="tel" placeholder="9876543210"
+                  value={phoneInput} onChange={e => setPhoneInput(e.target.value)}
+                  onKeyDown={e => e.key === "Enter" && handlePhoneSubmit()} />
+                <button style={S.primaryBtn} onClick={handlePhoneSubmit}>Continue →</button>
+              </div>
+            ) : (
+              <div>
+                <h2 style={S.cardTitle}>New here? 👋</h2>
+                <p style={S.cardDesc}>What do your friends call you?</p>
+                <label style={S.label}>Your Name</label>
+                <input style={S.input} placeholder="e.g. Rahul, Priya"
+                  value={nameInput} onChange={e => setNameInput(e.target.value)}
+                  onKeyDown={e => e.key === "Enter" && handleRegister()} />
+                <button style={S.primaryBtn} onClick={handleRegister}>Join Roastdoor 🔥</button>
+                <button style={S.ghostBtn} onClick={() => setAuthStep("phone")}>← Back</button>
+              </div>
+            )}
+          </div>
+          <div style={{ marginTop:40, textAlign:"center" }}>
+            <h3 style={{ fontFamily:"'Playfair Display',serif", fontSize:18, marginBottom:16 }}>How It Works</h3>
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10 }}>
+              {[
+                { e:"📱", t:"Login", d:"Sign in with phone" },
+                { e:"👥", t:"Form Group", d:"Your circle stays permanent" },
+                { e:"🔥", t:"Start Roast", d:"Any member can initiate" },
+                { e:"✍️", t:"Anonymous Reviews", d:"Glassdoor-style feedback" },
+                { e:"💼", t:"HR Responds", d:"Birthday person replies" },
+                { e:"📲", t:"Share", d:"Send burns via WhatsApp" },
+              ].map((s, i) => (
+                <div key={i} style={S.stepCard}>
+                  <div style={{ fontSize:22 }}>{s.e}</div>
+                  <div style={{ fontSize:11, fontWeight:600, color:"#FF6B35", marginTop:5 }}>{s.t}</div>
+                  <div style={{ fontSize:10, color:"#666", marginTop:2, lineHeight:1.4 }}>{s.d}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      );
+
+      // ──────────────────────────────────────────────────────
+      //  HOME
+      // ──────────────────────────────────────────────────────
+      const HomeScreen = () => (
+        <div style={S.container}>
+          <div style={S.topBar}>
+            <div><div style={{ fontWeight:600, fontSize:14 }}>{user.name}</div><div style={{ fontSize:11, color:"#555" }}>{user.phone}</div></div>
+            <button style={S.ghostBtn} onClick={logout}>Logout</button>
+          </div>
+          <div style={{ textAlign:"center", padding:"16px 0" }}>
+            <div style={{ fontSize:32 }}>🔥</div>
+            <h1 style={{ fontFamily:"'Playfair Display',serif", fontSize:24, color:"#FF6B35" }}>ROASTDOOR</h1>
+          </div>
+          <div style={S.actionCol}>
+            <button style={S.primaryBtn} onClick={() => { setForm({}); setScreen("create"); }}>+ Create a Group</button>
+            <button style={S.secondaryBtn} onClick={() => { setForm({}); setScreen("join"); }}>🎟 Join with Code</button>
+          </div>
+          {groups.length > 0 ? (
+            <div style={S.section}>
+              <h2 style={S.secTitle}>Your Groups</h2>
+              {groups.map(g => (
+                <div key={g.id} style={S.groupListCard} onClick={() => openGroup(g.id)}>
+                  <div style={{ display:"flex", alignItems:"center", gap:12 }}>
+                    <div style={S.groupAvatar}>🎂</div>
+                    <div>
+                      <div style={{ fontWeight:600, fontSize:14 }}>{g.name}</div>
+                      <div style={{ fontSize:11, color:"#666" }}>{g.members.length} member{g.members.length !== 1 ? "s" : ""}</div>
+                    </div>
+                  </div>
+                  <span style={{ color:"#555", fontSize:18 }}>→</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div style={S.empty}><div style={{ fontSize:44 }}>👥</div><p style={{ color:"#555", marginTop:8 }}>Create or join a group to start roasting!</p></div>
+          )}
+        </div>
+      );
+
+      // ──────────────────────────────────────────────────────
+      //  CREATE / JOIN
+      // ──────────────────────────────────────────────────────
+      const CreateScreen = () => (
+        <div style={S.container}>
+          <button style={S.backBtn} onClick={() => setScreen("home")}>← Back</button>
+          <div style={S.card}>
+            <div style={{ fontSize:40 }}>🎉</div>
+            <h2 style={S.cardTitle}>Create a Group</h2>
+            <p style={S.cardDesc}>A group is your friend circle. Members stay — roast events come and go.</p>
+            <label style={S.label}>Group Name</label>
+            <input style={S.input} placeholder='e.g. "MBA Batch 2022"'
+              value={form.groupName || ""} onChange={e => setForm({ ...form, groupName: e.target.value })} />
+            <button style={S.primaryBtn} onClick={createGroup}>Create Group 🔥</button>
+          </div>
+        </div>
+      );
+
+      const JoinScreen = () => (
+        <div style={S.container}>
+          <button style={S.backBtn} onClick={() => setScreen("home")}>← Back</button>
+          <div style={S.card}>
+            <div style={{ fontSize:40 }}>🎟</div>
+            <h2 style={S.cardTitle}>Join a Group</h2>
+            <p style={S.cardDesc}>Enter the code your friend shared.</p>
+            <label style={S.label}>Join Code</label>
+            <input style={{ ...S.input, textTransform:"uppercase", letterSpacing:6, textAlign:"center", fontSize:22, fontFamily:"'JetBrains Mono',monospace" }}
+              placeholder="ABC123" maxLength={6}
+              value={form.joinCode || ""} onChange={e => setForm({ ...form, joinCode: e.target.value })} />
+            <button style={S.primaryBtn} onClick={joinGroup}>Join the Roast 🤝</button>
+          </div>
+        </div>
+      );
+
+      // ──────────────────────────────────────────────────────
+      //  GROUP DASHBOARD
+      // ──────────────────────────────────────────────────────
+      const GroupDashboard = () => {
+        if (!groupData || !roastsData) return null;
+
+        const activeR = roastsData.roasts.filter(r => r.status === "active");
+        const archivedR = roastsData.roasts.filter(r => r.status === "archived");
+        const me = groupData.members.find(m => m.phone === user.phone);
+        const sorted = [...groupData.members].filter(m => m.birthday).sort((a, b) => daysUntilBirthday(a.birthday) - daysUntilBirthday(b.birthday));
+        const nextBd = sorted[0];
+
+        const renderRoastItem = (r, archived) => (
+          <div key={r.id} style={S.roastListItem} onClick={() => { setActiveRoastId(r.id); setScreen("roast"); }}>
+            <div style={{ display:"flex", alignItems:"center", gap:10 }}>
+              <span style={{ fontSize:22 }}>{archived ? "📦" : "🔥"}</span>
+              <div>
+                <div style={{ fontWeight:600, fontSize:14 }}>{r.birthdayPersonName}'s Roast</div>
+                <div style={{ fontSize:11, color:"#777" }}>{r.reviews.length} reviews · {new Date(r.createdAt).toLocaleDateString()}</div>
+              </div>
+            </div>
+            <div style={{ display:"flex", gap:6, alignItems:"center" }}>
+              <Pill color={archived ? "#888" : "#25D366"}>{archived ? "Archived" : "Active"}</Pill>
+              <span style={{ color:"#555" }}>→</span>
+            </div>
+          </div>
+        );
+
+        return (
+          <div style={S.container}>
+            <button style={S.backBtn} onClick={() => { setActiveGroupId(null); setGroupData(null); setRoastsData(null); setScreen("home"); loadGroups(); }}>← All Groups</button>
+
+            <div style={{ textAlign:"center", padding:"12px 0 18px", borderBottom:"1px solid #1a1a1a", marginBottom:14 }}>
+              <div style={{ fontSize:32 }}>🔥</div>
+              <h1 style={{ fontFamily:"'Playfair Display',serif", fontSize:22, color:"#FF6B35", marginTop:4 }}>{groupData.name}</h1>
+              <div style={S.statsRow}>
+                <div style={S.stat}><div style={S.statN}>{groupData.members.length}</div><div style={S.statL}>Members</div></div>
+                <div style={S.stat}><div style={S.statN}>{activeR.length}</div><div style={S.statL}>Active</div></div>
+                <div style={S.stat}><div style={S.statN}>{archivedR.length}</div><div style={S.statL}>Past</div></div>
+              </div>
+            </div>
+
+            <div style={S.codeCard}>
+              <div style={{ fontSize:10, color:"#666", textTransform:"uppercase", letterSpacing:2 }}>Join Code</div>
+              <div style={{ fontFamily:"'JetBrains Mono',monospace", fontSize:24, color:"#FFD700", letterSpacing:6, marginTop:4 }}>{groupData.joinCode}</div>
+              <button style={S.waBtn} onClick={() => shareInvite(groupData)}>📲 Invite via WhatsApp</button>
+            </div>
+
+            {!me?.birthday && (
+              <div style={S.bdPrompt}>
+                <div style={{ fontSize:13, color:"#FFD700", fontWeight:600 }}>🎂 When's your birthday?</div>
+                <div style={{ fontSize:12, color:"#777", marginTop:2 }}>So friends can start your roast!</div>
+                {showBd ? (
+                  <div style={{ display:"flex", gap:8, marginTop:10, alignItems:"center" }}>
+                    <input type="text" placeholder="MM-DD" style={{ ...S.input, flex:1, fontSize:14, padding:"8px 12px" }}
+                      value={bdInput} onChange={e => setBdInput(e.target.value)} />
+                    <button style={S.smallPrimary} onClick={() => {
+                      if (/^\d{2}-\d{2}$/.test(bdInput)) {
+                        const [mm, dd] = bdInput.split("-").map(Number);
+                        if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return notify("Invalid date. Month 01-12, Day 01-31");
+                        setBirthday(bdInput); setShowBd(false);
+                      }
+                      else notify("Format: MM-DD (e.g. 03-15)");
+                    }}>Save</button>
+                  </div>
+                ) : <button style={S.ghostBtn} onClick={() => setShowBd(true)}>Add Birthday</button>}
+              </div>
+            )}
+
+            {nextBd && (
+              <div style={S.nextBd}>
+                🎂 Next: <strong>{nextBd.name}</strong> — {formatDate(nextBd.birthday)} ({daysUntilBirthday(nextBd.birthday) === 0 ? "TODAY!" : daysUntilBirthday(nextBd.birthday) + "d away"})
+              </div>
+            )}
+
+            <button style={S.primaryBtn} onClick={() => setScreen("startRoast")}>🔥 Start a Birthday Roast</button>
+
+            <div style={S.tabRow}>
+              {[["active","Active ("+activeR.length+")"],["archive","Past ("+archivedR.length+")"],["members","Members"],["calendar","Birthdays"]].map(([k,l]) => (
+                <button key={k} onClick={() => setTab(k)} style={{ ...S.tabBtn, ...(tab === k ? S.tabOn : {}) }}>{l}</button>
+              ))}
+            </div>
+
+            {tab === "active" && (activeR.length > 0 ? activeR.sort((a,b) => b.createdAt - a.createdAt).map(r => renderRoastItem(r, false)) : <div style={S.empty}><p style={{ color:"#555" }}>No active roasts</p></div>)}
+
+            {tab === "archive" && (archivedR.length > 0 ? archivedR.sort((a,b) => b.createdAt - a.createdAt).map(r => renderRoastItem(r, true)) : <div style={S.empty}><p style={{ color:"#555" }}>No past roasts yet</p></div>)}
+
+            {tab === "members" && groupData.members.map((m) => (
+              <div key={m.phone} style={S.memberRow}>
+                <div style={S.memberAv}>{m.name.charAt(0).toUpperCase()}</div>
+                <div style={{ flex:1 }}>
+                  <div style={{ fontWeight:600, fontSize:14 }}>{m.name} {m.phone === user.phone && <Pill color="#7B9BFF">You</Pill>}</div>
+                  <div style={{ fontSize:11, color:"#555" }}>{m.birthday ? "🎂 " + formatDate(m.birthday) : "Birthday not set"}</div>
+                </div>
+              </div>
+            ))}
+
+            {tab === "calendar" && (sorted.length > 0 ? sorted.map((m) => (
+              <div key={m.phone} style={S.calRow}>
+                <div style={{ fontFamily:"'JetBrains Mono',monospace", fontSize:13, color:"#FFD700", minWidth:56 }}>{formatDate(m.birthday)}</div>
+                <div style={{ flex:1 }}>
+                  <div style={{ fontWeight:500, fontSize:14 }}>{m.name}</div>
+                  <div style={{ fontSize:11, color:"#777" }}>{daysUntilBirthday(m.birthday) === 0 ? "🎉 TODAY!" : daysUntilBirthday(m.birthday) + " days away"}</div>
+                </div>
+                {!roastsData.roasts.some(r => r.birthdayPersonPhone === m.phone && r.status === "active") && (
+                  <button style={S.miniBtn} onClick={(e) => { e.stopPropagation(); startRoast(m); }}>🔥 Roast</button>
+                )}
+              </div>
+            )) : <div style={S.empty}><p style={{ color:"#555" }}>No birthdays set yet</p></div>)}
+          </div>
+        );
+      };
+
+      // ──────────────────────────────────────────────────────
+      //  START ROAST
+      // ──────────────────────────────────────────────────────
+      const StartRoastScreen = () => {
+        if (!groupData) return null;
+        const others = groupData.members.filter(m => m.phone !== user.phone);
+        return (
+          <div style={S.container}>
+            <button style={S.backBtn} onClick={() => setScreen("group")}>← Back</button>
+            <div style={S.card}>
+              <div style={{ fontSize:40 }}>🎂</div>
+              <h2 style={S.cardTitle}>Whose birthday is it?</h2>
+              <p style={S.cardDesc}>Multiple roasts can run at the same time.</p>
+              <div style={{ marginTop:16 }}>
+                {others.length === 0 && (
+                  <div style={S.empty}>
+                    <div style={{ fontSize:36 }}>👻</div>
+                    <p style={{ color:"#666", marginTop:8 }}>You're the only one here! Invite friends to the group first.</p>
+                    <button style={{ ...S.waBtn, marginTop:12 }} onClick={() => { const g = DB.getGroup(activeGroupId); if (g) shareInvite(g); }}>📲 Invite via WhatsApp</button>
+                  </div>
+                )}
+                {others.map((m) => {
+                  const active = roastsData?.roasts.some(r => r.birthdayPersonPhone === m.phone && r.status === "active");
+                  return (
+                    <div key={m.phone} style={{ ...S.memberRow, cursor: active ? "default" : "pointer", opacity: active ? 0.5 : 1 }}
+                      onClick={() => !active && startRoast(m)}>
+                      <div style={S.memberAv}>{m.name.charAt(0).toUpperCase()}</div>
+                      <div style={{ flex:1 }}>
+                        <div style={{ fontWeight:600, fontSize:14 }}>{m.name}</div>
+                        <div style={{ fontSize:11, color:"#555" }}>{m.birthday ? formatDate(m.birthday) : ""}</div>
+                      </div>
+                      {active ? <Pill color="#888">Active roast</Pill> : <span style={{ color:"#FF6B35", fontWeight:600, fontSize:13 }}>🔥 Start</span>}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        );
+      };
+
+      // ──────────────────────────────────────────────────────
+      //  ROAST EVENT
+      // ──────────────────────────────────────────────────────
+      const RoastEventScreen = () => {
+        const roast = roastsData?.roasts.find(r => r.id === activeRoastId);
+        if (!roast || !groupData) return null;
+        const imBday = roast.birthdayPersonPhone === user.phone;
+        const reviewed = roast.reviews.some(r => r.authorPhone === user.phone);
+        const archived = roast.status === "archived";
+        const reviews = [...roast.reviews].sort((a, b) => b.createdAt - a.createdAt);
+        const avg = roast.reviews.length ? (roast.reviews.reduce((s, r) => s + r.stars, 0) / roast.reviews.length).toFixed(1) : "—";
+
+        return (
+          <div style={S.container}>
+            <button style={S.backBtn} onClick={() => { setActiveRoastId(null); setScreen("group"); refreshGroup(); }}>← Back to Group</button>
+            <div style={{ textAlign:"center", padding:"12px 0 18px", borderBottom:"1px solid #1a1a1a", marginBottom:14 }}>
+              <div style={{ fontSize:36 }}>{archived ? "📦" : "🔥"}</div>
+              <h1 style={{ fontFamily:"'Playfair Display',serif", fontSize:20, color:"#FF6B35", marginTop:4 }}>{roast.birthdayPersonName}'s Birthday Roast</h1>
+              <div style={{ color:"#777", fontSize:12, marginTop:4 }}>Performance review · {new Date(roast.createdAt).toLocaleDateString()}</div>
+              <div style={S.statsRow}>
+                <div style={S.stat}><div style={S.statN}>{roast.reviews.length}</div><div style={S.statL}>Reviews</div></div>
+                <div style={S.stat}><div style={S.statN}>{avg}</div><div style={S.statL}>Rating</div></div>
+                <div style={S.stat}><div style={S.statN}>{Object.keys(roast.replies).length}</div><div style={S.statL}>Replies</div></div>
+              </div>
+              {archived && <div style={{ marginTop:8 }}><Pill color="#888">Archived</Pill></div>}
+            </div>
+
+            {!archived && !imBday && !reviewed && (
+              <button style={S.primaryBtn} onClick={() => { setForm({ stars:3 }); setScreen("submitReview"); }}>✍️ Write Anonymous Review</button>
+            )}
+            {!archived && reviewed && !imBday && <div style={S.successCard}>✅ Your anonymous review is in</div>}
+            {imBday && <div style={S.bdayBanner}>🎂 This is YOUR roast! Read and respond below.</div>}
+            {roast.reviews.length >= 3 && <button style={S.accentBtn} onClick={() => setScreen("awards")}>🏆 View Awards</button>}
+            {!archived && (imBday || groupData.createdBy === user.phone) && <button style={S.ghostBtn} onClick={() => archiveRoast(roast.id)}>📦 Archive this roast</button>}
+
+            <div style={S.section}>
+              <h2 style={S.secTitle}>Anonymous Reviews ({reviews.length})</h2>
+              {reviews.length > 0 ? reviews.map(r => (
+                <ReviewCard key={r.id} review={r} reply={roast.replies[r.id]}
+                  isBdayPerson={imBday} isArchived={archived}
+                  onReply={(t) => submitReply(r.id, t)}
+                  gName={groupData.name} bdName={roast.birthdayPersonName} />
+              )) : <div style={S.empty}><p style={{ color:"#555" }}>No reviews yet</p></div>}
+            </div>
+          </div>
+        );
+      };
+
+      // ──────────────────────────────────────────────────────
+      //  SUBMIT REVIEW
+      // ──────────────────────────────────────────────────────
+      const SubmitReviewScreen = () => {
+        const roast = roastsData?.roasts.find(r => r.id === activeRoastId);
+        if (!roast) return null;
+        return (
+          <div style={S.container}>
+            <button style={S.backBtn} onClick={() => setScreen("roast")}>← Back</button>
+            <div style={S.card}>
+              <div style={{ fontSize:40 }}>✍️</div>
+              <h2 style={S.cardTitle}>Anonymous Review</h2>
+              <p style={S.cardDesc}>Rate <strong>{roast.birthdayPersonName}</strong>. Be brutal. Be funny. Nobody will know.</p>
+              <label style={S.label}>Star Rating</label>
+              <StarPicker value={form.stars || 3} onChange={v => setForm({ ...form, stars: v })} />
+              <label style={S.label}>Review Headline</label>
+              <input style={S.input} placeholder='"Great in small doses"' value={form.headline || ""} onChange={e => setForm({ ...form, headline: e.target.value })} />
+              <label style={S.label}>Pros ✅</label>
+              <textarea style={S.textarea} rows={3} placeholder="What's good about being their friend?" value={form.pros || ""} onChange={e => setForm({ ...form, pros: e.target.value })} />
+              <label style={S.label}>Cons ❌</label>
+              <textarea style={S.textarea} rows={3} placeholder="What drives you crazy?" value={form.cons || ""} onChange={e => setForm({ ...form, cons: e.target.value })} />
+              <label style={S.label}>Advice to Management 💡 <span style={{ fontWeight:400, color:"#555" }}>(optional)</span></label>
+              <textarea style={S.textarea} rows={2} placeholder="What should they work on?" value={form.advice || ""} onChange={e => setForm({ ...form, advice: e.target.value })} />
+              <button style={S.primaryBtn} onClick={submitReview}>🔥 Submit Anonymously</button>
+            </div>
+          </div>
+        );
+      };
+
+      // ──────────────────────────────────────────────────────
+      //  AWARDS
+      // ──────────────────────────────────────────────────────
+      const AwardsScreen = () => {
+        const roast = roastsData?.roasts.find(r => r.id === activeRoastId);
+        if (!roast || roast.reviews.length < 3) return null;
+        const rv = roast.reviews;
+        const used = new Set();
+        const pick = (sorted) => {
+          const found = sorted.find(r => !used.has(r.id));
+          if (found) used.add(found.id);
+          return found || sorted[0];
+        };
+        const brutal = pick([...rv].sort((a, b) => a.stars - b.stars));
+        const accurate = pick([...rv].sort((a, b) => b.stars - a.stars));
+        const lazy = pick([...rv].sort((a, b) => (a.pros.length + a.cons.length) - (b.pros.length + b.cons.length)));
+
+        return (
+          <div style={S.container}>
+            <button style={S.backBtn} onClick={() => setScreen("roast")}>← Back</button>
+            <div style={{ textAlign:"center", padding:"20px 0" }}>
+              <div style={{ fontSize:48 }}>🏆</div>
+              <h1 style={{ fontFamily:"'Playfair Display',serif", fontSize:24, color:"#FFD700", marginTop:6 }}>Annual Awards</h1>
+              <p style={{ color:"#777", marginTop:4, fontSize:13 }}>Performance Review of {roast.birthdayPersonName}</p>
+            </div>
+            {[
+              { e:"🏆", t:"Most Brutal Review", s:"Hit too close to home", r:brutal },
+              { e:"🎯", t:"Most Suspiciously Accurate", s:"They know too much", r:accurate },
+              { e:"😴", t:"Laziest Effort", s:"We see you, one-liner friend", r:lazy },
+            ].map((a, i) => (
+              <div key={i} style={S.awardCard}>
+                <div style={{ fontSize:34 }}>{a.e}</div>
+                <div style={{ fontFamily:"'Playfair Display',serif", fontSize:17, color:"#FFD700", marginTop:4 }}>{a.t}</div>
+                <div style={{ color:"#777", fontSize:12, fontStyle:"italic", marginTop:2 }}>{a.s}</div>
+                <div style={{ ...S.reviewCard, margin:"12px 0 0", border:"1px solid #222" }}>
+                  <Stars count={a.r.stars} /> <span style={{ fontStyle:"italic", color:"#aaa", fontSize:13, marginLeft:8 }}>"{a.r.headline}"</span>
+                  <div style={{ marginTop:8, fontSize:13, color:"#999" }}>
+                    <div>✅ {a.r.pros}</div><div style={{ marginTop:4 }}>❌ {a.r.cons}</div>
+                  </div>
+                  <button style={S.shareBtn} onClick={() => shareReview(a.r, roast.birthdayPersonName, groupData.name)}>📲 Share on WhatsApp</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      };
+
+      // ──────────────────────────────────────────────────────
+      //  RENDER
+      // ──────────────────────────────────────────────────────
+      return (
+        <div style={S.app}>
+          <Toast msg={note} />
+          {authStep !== "done" && AuthScreen()}
+          {authStep === "done" && screen === "home" && HomeScreen()}
+          {authStep === "done" && screen === "create" && CreateScreen()}
+          {authStep === "done" && screen === "join" && JoinScreen()}
+          {authStep === "done" && screen === "group" && GroupDashboard()}
+          {authStep === "done" && screen === "startRoast" && StartRoastScreen()}
+          {authStep === "done" && screen === "roast" && RoastEventScreen()}
+          {authStep === "done" && screen === "submitReview" && SubmitReviewScreen()}
+          {authStep === "done" && screen === "awards" && AwardsScreen()}
+        </div>
+      );
+    }
+
+    // ════════════════════════════════════════════════════════
+    //  STYLES
+    // ════════════════════════════════════════════════════════
+    const S = {
+      app: { minHeight:"100vh", background:"linear-gradient(180deg,#0a0a0a,#0f0d08 50%,#0a0a0a)", color:"#e0dbd2", fontFamily:"'Outfit',sans-serif" },
+      container: { maxWidth:480, margin:"0 auto", padding:"16px 16px 80px", animation:"fadeIn 0.35s ease" },
+      hero: { textAlign:"center", padding:"36px 0 24px" },
+      heroTitle: { fontFamily:"'Playfair Display',serif", fontSize:38, color:"#FF6B35", letterSpacing:3, marginTop:4 },
+      heroSub: { color:"#888", fontSize:14, lineHeight:1.6, marginTop:8 },
+      tagline: { color:"#FF6B35", fontSize:12, fontStyle:"italic", marginTop:10, opacity:0.7 },
+      topBar: { display:"flex", justifyContent:"space-between", alignItems:"center", padding:"8px 0", borderBottom:"1px solid #1a1a1a", marginBottom:4 },
+      actionCol: { display:"flex", flexDirection:"column", gap:10, margin:"16px 0" },
+      primaryBtn: { background:"linear-gradient(135deg,#FF6B35,#d94f1a)", color:"#fff", border:"none", borderRadius:14, padding:"14px 20px", fontSize:14, fontWeight:600, cursor:"pointer", fontFamily:"'Outfit',sans-serif", textAlign:"center", boxShadow:"0 3px 14px rgba(255,107,53,0.2)", width:"100%", marginTop:8 },
+      secondaryBtn: { background:"rgba(255,107,53,0.07)", color:"#FF6B35", border:"1px solid rgba(255,107,53,0.18)", borderRadius:14, padding:"14px 20px", fontSize:14, fontWeight:600, cursor:"pointer", fontFamily:"'Outfit',sans-serif", textAlign:"center", width:"100%" },
+      accentBtn: { background:"rgba(255,215,0,0.08)", color:"#FFD700", border:"1px solid rgba(255,215,0,0.2)", borderRadius:14, padding:"14px 20px", fontSize:14, fontWeight:600, cursor:"pointer", fontFamily:"'Outfit',sans-serif", textAlign:"center", width:"100%", marginTop:8 },
+      ghostBtn: { background:"none", border:"none", color:"#888", fontSize:13, cursor:"pointer", fontFamily:"'Outfit',sans-serif", padding:"8px 0", marginTop:8 },
+      backBtn: { background:"none", border:"none", color:"#777", fontSize:13, cursor:"pointer", fontFamily:"'Outfit',sans-serif", padding:"8px 0 12px" },
+      smallPrimary: { background:"#FF6B35", color:"#fff", border:"none", borderRadius:10, padding:"8px 16px", fontSize:12, fontWeight:600, cursor:"pointer", fontFamily:"'Outfit',sans-serif" },
+      miniBtn: { background:"rgba(255,107,53,0.1)", color:"#FF6B35", border:"1px solid rgba(255,107,53,0.2)", borderRadius:8, padding:"5px 10px", fontSize:11, fontWeight:600, cursor:"pointer", fontFamily:"'Outfit',sans-serif" },
+      card: { background:"rgba(255,255,255,0.025)", border:"1px solid rgba(255,255,255,0.06)", borderRadius:20, padding:24, textAlign:"center" },
+      cardTitle: { fontFamily:"'Playfair Display',serif", fontSize:22, marginTop:8 },
+      cardDesc: { color:"#888", fontSize:13, marginTop:8, marginBottom:20, lineHeight:1.6 },
+      label: { display:"block", textAlign:"left", fontSize:12, fontWeight:600, color:"#999", marginTop:16, marginBottom:5 },
+      input: { width:"100%", padding:"13px 14px", background:"rgba(255,255,255,0.04)", border:"1px solid rgba(255,255,255,0.08)", borderRadius:12, color:"#e0dbd2", fontSize:14, fontFamily:"'Outfit',sans-serif" },
+      textarea: { width:"100%", padding:"13px 14px", background:"rgba(255,255,255,0.04)", border:"1px solid rgba(255,255,255,0.08)", borderRadius:12, color:"#e0dbd2", fontSize:14, fontFamily:"'Outfit',sans-serif", resize:"vertical" },
+      section: { marginTop:20 },
+      secTitle: { fontFamily:"'Playfair Display',serif", fontSize:18, marginBottom:12 },
+      groupListCard: { background:"rgba(255,255,255,0.03)", border:"1px solid rgba(255,255,255,0.06)", borderRadius:14, padding:14, marginBottom:8, display:"flex", alignItems:"center", justifyContent:"space-between", cursor:"pointer" },
+      groupAvatar: { fontSize:24, width:40, height:40, display:"flex", alignItems:"center", justifyContent:"center", background:"rgba(255,107,53,0.1)", borderRadius:10 },
+      statsRow: { display:"flex", justifyContent:"center", gap:16, marginTop:14 },
+      stat: { background:"rgba(255,107,53,0.06)", borderRadius:12, padding:"10px 18px", textAlign:"center" },
+      statN: { fontFamily:"'Playfair Display',serif", fontSize:20, color:"#FF6B35" },
+      statL: { fontSize:9, color:"#777", marginTop:1, textTransform:"uppercase", letterSpacing:1 },
+      codeCard: { background:"rgba(255,215,0,0.03)", border:"1px dashed rgba(255,215,0,0.15)", borderRadius:14, padding:16, textAlign:"center", marginBottom:14 },
+      waBtn: { marginTop:12, background:"#25D366", color:"#fff", border:"none", borderRadius:10, padding:"9px 18px", fontSize:12, fontWeight:600, cursor:"pointer", fontFamily:"'Outfit',sans-serif" },
+      bdPrompt: { background:"rgba(255,215,0,0.04)", border:"1px solid rgba(255,215,0,0.1)", borderRadius:12, padding:14, marginBottom:14 },
+      nextBd: { fontSize:13, color:"#ccc", marginBottom:14, padding:"10px 14px", background:"rgba(255,255,255,0.02)", borderRadius:10, borderLeft:"3px solid #FF6B35" },
+      tabRow: { display:"flex", gap:4, marginTop:20, marginBottom:12, overflowX:"auto" },
+      tabBtn: { flex:"none", padding:"8px 14px", fontSize:12, fontWeight:500, background:"rgba(255,255,255,0.03)", border:"1px solid rgba(255,255,255,0.06)", borderRadius:10, color:"#777", cursor:"pointer", fontFamily:"'Outfit',sans-serif", whiteSpace:"nowrap" },
+      tabOn: { color:"#FF6B35", borderColor:"rgba(255,107,53,0.3)", background:"rgba(255,107,53,0.06)" },
+      memberRow: { display:"flex", alignItems:"center", gap:12, padding:"10px 12px", background:"rgba(255,255,255,0.02)", borderRadius:12, marginBottom:6, border:"1px solid rgba(255,255,255,0.04)" },
+      memberAv: { width:36, height:36, borderRadius:10, display:"flex", alignItems:"center", justifyContent:"center", background:"rgba(255,107,53,0.12)", color:"#FF6B35", fontWeight:700, fontSize:15 },
+      calRow: { display:"flex", alignItems:"center", gap:12, padding:"10px 12px", background:"rgba(255,255,255,0.02)", borderRadius:12, marginBottom:6, border:"1px solid rgba(255,255,255,0.04)" },
+      roastListItem: { display:"flex", alignItems:"center", justifyContent:"space-between", padding:14, background:"rgba(255,255,255,0.03)", border:"1px solid rgba(255,255,255,0.06)", borderRadius:14, marginBottom:8, cursor:"pointer" },
+      reviewCard: { background:"rgba(255,255,255,0.025)", border:"1px solid rgba(255,255,255,0.06)", borderRadius:14, padding:18, marginBottom:12 },
+      rRow: { display:"flex", gap:8, marginTop:8, fontSize:13, lineHeight:1.5 },
+      rLbl: { fontWeight:600, flexShrink:0, fontSize:12 },
+      rTxt: { color:"#aaa" },
+      hrReply: { marginTop:14, background:"rgba(107,142,255,0.05)", border:"1px solid rgba(107,142,255,0.12)", borderRadius:10, padding:12 },
+      replyTrigger: { marginTop:12, background:"rgba(107,142,255,0.06)", color:"#7B9BFF", border:"1px solid rgba(107,142,255,0.12)", borderRadius:8, padding:"7px 12px", fontSize:11, cursor:"pointer", fontFamily:"'Outfit',sans-serif" },
+      shareBtn: { marginTop:12, background:"rgba(37,211,102,0.06)", color:"#25D366", border:"1px solid rgba(37,211,102,0.15)", borderRadius:8, padding:"7px 12px", fontSize:11, cursor:"pointer", fontFamily:"'Outfit',sans-serif", fontWeight:600 },
+      successCard: { background:"rgba(37,211,102,0.06)", border:"1px solid rgba(37,211,102,0.15)", borderRadius:12, padding:14, textAlign:"center", fontSize:13, color:"#25D366", marginBottom:8 },
+      bdayBanner: { background:"rgba(255,215,0,0.06)", border:"1px solid rgba(255,215,0,0.15)", borderRadius:12, padding:14, textAlign:"center", fontSize:13, color:"#FFD700", marginBottom:8 },
+      awardCard: { background:"rgba(255,215,0,0.025)", border:"1px solid rgba(255,215,0,0.1)", borderRadius:18, padding:20, marginBottom:14, textAlign:"center" },
+      stepCard: { background:"rgba(255,255,255,0.025)", border:"1px solid rgba(255,255,255,0.05)", borderRadius:14, padding:14, textAlign:"center" },
+      empty: { textAlign:"center", padding:"32px 0" },
+    };
+
+    // ════════════════════════════════════════════════════════
+    //  MOUNT
+    // ════════════════════════════════════════════════════════
+    ReactDOM.createRoot(document.getElementById("root")).render(<Roastdoor />);
+  </script>
+</body>
+</html>

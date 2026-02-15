@@ -37,21 +37,26 @@ export function ReviewCard({ review, name, code, onReact, onReply }: ReviewCardP
     }
   };
 
+  const reviewUrl = typeof window !== 'undefined'
+    ? `${window.location.origin}/r/${code}/review/${review.id}`
+    : '';
+
   const shareOnWhatsApp = () => {
     const stars = '★'.repeat(review.stars) + '☆'.repeat(5 - review.stars);
-    const reactions = Object.entries(review.reactions)
-      .filter(([, count]) => count > 0)
-      .map(([type, count]) => `${REACTION_LABELS[type as ReactionType].emoji}${count}`)
-      .join(' ');
 
     let text = `${stars} — "${review.headline}"\n\n✅ ${review.pros}\n❌ ${review.cons}`;
     if (review.advice) text += `\n💡 ${review.advice}`;
-    if (reactions) text += `\n\n${reactions}`;
-    if (review.reply) text += `\n\n💼 Management Response:\n"${review.reply}"`;
     text += `\n\n— Anon review of ${name} on Roastdoor 🔥`;
-    text += `\n\n👉 ${window.location.origin}/r/${code}`;
+    text += `\n\n👉 ${reviewUrl}`;
 
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
+  };
+
+  const copyReviewLink = () => {
+    navigator.clipboard.writeText(reviewUrl).then(
+      () => {},
+      () => {},
+    );
   };
 
   const totalReactions = Object.values(review.reactions).reduce((sum, count) => sum + count, 0);
@@ -172,17 +177,30 @@ export function ReviewCard({ review, name, code, onReact, onReply }: ReviewCardP
         </div>
       )}
 
-      {/* Share Button */}
-      <button
-        onClick={shareOnWhatsApp}
-        className="
-          mt-3 text-xs font-semibold px-2.5 py-1.5 rounded-lg
-          bg-whatsapp/5 text-whatsapp border border-whatsapp/10
-          hover:bg-whatsapp/10 transition-colors
-        "
-      >
-        📲 Share
-      </button>
+      {/* Share Buttons */}
+      <div className="flex gap-2 mt-3">
+        <button
+          onClick={shareOnWhatsApp}
+          className="
+            text-xs font-semibold px-2.5 py-1.5 rounded-lg
+            bg-whatsapp/5 text-whatsapp border border-whatsapp/10
+            hover:bg-whatsapp/10 transition-colors
+          "
+        >
+          📲 Share
+        </button>
+        <button
+          onClick={copyReviewLink}
+          className="
+            text-xs px-2.5 py-1.5 rounded-lg
+            text-warm/40 hover:text-warm/60
+            bg-white/[0.03] border border-white/5
+            hover:bg-white/[0.06] transition-colors
+          "
+        >
+          🔗 Copy Link
+        </button>
+      </div>
     </div>
   );
 }

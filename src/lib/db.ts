@@ -21,9 +21,15 @@ let redis: Redis | null = null;
 function getRedis(): Redis | null {
   if (!hasRedis) return null;
   if (!redis) {
+    // Redis Cloud (Vercel Redis) requires TLS for external connections
+    const useTLS = REDIS_URL!.startsWith('rediss://');
     redis = new Redis(REDIS_URL!, {
       maxRetriesPerRequest: 2,
       lazyConnect: true,
+      // Enable TLS for rediss:// URLs or Redis Cloud hosts
+      ...(useTLS || REDIS_URL!.includes('redislabs.com') || REDIS_URL!.includes('upstash.io')
+        ? { tls: { rejectUnauthorized: false } }
+        : {}),
     });
     redis.connect().catch((err) => {
       console.error('Redis connection error:', err);

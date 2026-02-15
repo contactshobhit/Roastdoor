@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getConfiguredProviders } from '@/lib/providers';
+import { getRoastCount } from '@/lib/db';
 import type { ProviderName, HealthResponse } from '@/lib/types';
 
 // ═══════════════════════════════════════════════════════════
@@ -39,13 +40,24 @@ export async function GET() {
       status = 'ok';
     }
 
-    const response: HealthResponse = {
+    // Test Redis connectivity
+    let redisStatus: 'up' | 'down' | 'not_configured' = 'not_configured';
+    try {
+      if (process.env.REDIS_URL) {
+        await getRoastCount();
+        redisStatus = 'up';
+      }
+    } catch {
+      redisStatus = 'down';
+    }
+
+    return NextResponse.json({
       status,
       providers: providerStatus,
+      redis: redisStatus,
+      redisUrlSet: !!process.env.REDIS_URL,
       timestamp: Date.now(),
-    };
-
-    return NextResponse.json(response);
+    } as HealthResponse & { redis: string; redisUrlSet: boolean });
   } catch (error) {
     console.error('Health check error:', error);
     return NextResponse.json(

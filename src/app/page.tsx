@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   Toast,
   Spinner,
@@ -20,6 +21,15 @@ type Screen = 'home' | 'generating' | 'created' | 'view' | 'write' | 'awards';
 type SortMode = 'new' | 'hot';
 
 export default function Roastdoor() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-gradient-to-b from-[#08080a] via-[#0e0c08] to-[#08080a]" />}>
+      <RoastdoorInner />
+    </Suspense>
+  );
+}
+
+function RoastdoorInner() {
+  const searchParams = useSearchParams();
   const [screen, setScreen] = useState<Screen>('home');
   const [roast, setRoast] = useState<Roast | null>(null);
   const [roastIndex, setRoastIndex] = useState<RoastIndexEntry[]>([]);
@@ -281,9 +291,19 @@ export default function Roastdoor() {
 
   const shareInvite = useCallback(() => {
     if (!roast) return;
-    const text = `🔥 Roast ${roast.name} on Roastdoor!\n\nCode: ${roast.code}\n\nDrop an anonymous Glassdoor-style review. Be funny.\n\n👉 Open Roastdoor & enter the code!`;
+    const url = `${window.location.origin}/r/${roast.code}`;
+    const text = `🔥 Roast ${roast.name} on Roastdoor!\n\n👉 ${url}\n\nDrop an anonymous Glassdoor-style review. Be funny.`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
   }, [roast]);
+
+  const copyLink = useCallback(() => {
+    if (!roast) return;
+    const url = `${window.location.origin}/r/${roast.code}`;
+    navigator.clipboard.writeText(url).then(
+      () => notify('Link copied!'),
+      () => notify('Could not copy'),
+    );
+  }, [roast, notify]);
 
   // ─── Awards Logic ─────────────────────────────────────────
 
@@ -347,6 +367,16 @@ export default function Roastdoor() {
   useEffect(() => {
     fetchRoastIndex();
   }, [fetchRoastIndex]);
+
+  // Auto-join roast from ?code= URL parameter (e.g., from /r/[code] redirect)
+  useEffect(() => {
+    const code = searchParams.get('code');
+    if (code) {
+      joinRoast(code);
+      window.history.replaceState({}, '', '/');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // ═══════════════════════════════════════════════════════════
   // RENDER
@@ -518,6 +548,10 @@ export default function Roastdoor() {
               📲 Share via WhatsApp
             </button>
 
+            <button className="btn-secondary mt-2" onClick={copyLink}>
+              🔗 Copy Link
+            </button>
+
             <button className="btn-primary mt-2.5" onClick={() => setScreen('view')}>
               View Roast Page →
             </button>
@@ -583,9 +617,17 @@ export default function Roastdoor() {
               <div className="font-mono text-xl text-gold tracking-[0.15em] mt-1">
                 {roast.code}
               </div>
-              <button className="btn-whatsapp-small mt-2" onClick={shareInvite}>
-                📲 Invite Friends
-              </button>
+              <div className="flex gap-2 mt-2 justify-center">
+                <button className="btn-whatsapp-small" onClick={shareInvite}>
+                  📲 Invite
+                </button>
+                <button
+                  className="text-xs text-warm/40 hover:text-warm/60 transition-colors bg-white/[0.04] border border-white/10 rounded-lg px-3 py-1.5"
+                  onClick={copyLink}
+                >
+                  🔗 Copy Link
+                </button>
+              </div>
             </div>
 
             {/* Actions */}

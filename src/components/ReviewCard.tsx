@@ -49,7 +49,7 @@ export function ReviewCard({ review, name, code, onReact, onReply }: ReviewCardP
     if (reactions) text += `\n\n${reactions}`;
     if (review.reply) text += `\n\n💼 Management Response:\n"${review.reply}"`;
     text += `\n\n— Anon review of ${name} on Roastdoor 🔥`;
-    text += `\nCode: ${code}`;
+    text += `\n\n👉 ${window.location.origin}/r/${code}`;
 
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
   };

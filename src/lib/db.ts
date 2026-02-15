@@ -235,6 +235,34 @@ export async function getRoastCount(): Promise<number> {
   }
 }
 
+// Diagnostic: test Redis read/write and return detailed results
+export async function testRedisConnection(): Promise<{
+  read: boolean;
+  write: boolean;
+  error?: string;
+}> {
+  const client = getRedis();
+  if (!client) return { read: false, write: false, error: 'Redis not configured' };
+
+  const result = { read: false, write: false, error: undefined as string | undefined };
+
+  try {
+    await client.get('_health_test');
+    result.read = true;
+  } catch (err) {
+    result.error = `Read failed: ${err instanceof Error ? err.message : String(err)}`;
+  }
+
+  try {
+    await client.set('_health_test', 'ok');
+    result.write = true;
+  } catch (err) {
+    result.error = `Write failed: ${err instanceof Error ? err.message : String(err)}`;
+  }
+
+  return result;
+}
+
 // Log storage mode on startup
 if (!hasRedis) {
   console.log('⚠️  Running with in-memory storage (data will be lost on restart)');

@@ -1,53 +1,62 @@
 import type { Roast, RoastIndex, LLMStats, ProviderName } from './types';
+import Redis from 'ioredis';
 
 // ═══════════════════════════════════════════════════════════
-// DATABASE LAYER — Vercel KV with in-memory fallback
+// DATABASE LAYER — Redis (ioredis) with in-memory fallback
 // ═══════════════════════════════════════════════════════════
 
 const ROAST_PREFIX = 'roast:';
 const ROAST_INDEX_KEY = 'roast-index';
 const LLM_STATS_KEY = 'llm-stats';
 
-// Check if KV is configured
-const hasKV = !!(process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN);
+// Check if Redis is configured
+const REDIS_URL = process.env.REDIS_URL;
+const hasRedis = !!REDIS_URL;
 
 // In-memory storage for local development
 const memoryStore: Map<string, unknown> = new Map();
 
-// Lazy-load KV only if configured
-let kv: typeof import('@vercel/kv').kv | null = null;
-async function getKV() {
-  if (!hasKV) return null;
-  if (!kv) {
-    const module = await import('@vercel/kv');
-    kv = module.kv;
+// Lazy Redis client (reused across warm invocations)
+let redis: Redis | null = null;
+function getRedis(): Redis | null {
+  if (!hasRedis) return null;
+  if (!redis) {
+    redis = new Redis(REDIS_URL!, {
+      maxRetriesPerRequest: 2,
+      lazyConnect: true,
+    });
+    redis.connect().catch((err) => {
+      console.error('Redis connection error:', err);
+    });
   }
-  return kv;
+  return redis;
 }
 
 // ─── Storage abstraction ────────────────────────────────────
 
 async function get<T>(key: string): Promise<T | null> {
-  const kvClient = await getKV();
-  if (kvClient) {
-    return kvClient.get<T>(key);
+  const client = getRedis();
+  if (client) {
+    const val = await client.get(key);
+    if (val === null) return null;
+    return JSON.parse(val) as T;
   }
   return (memoryStore.get(key) as T) || null;
 }
 
 async function set(key: string, value: unknown): Promise<void> {
-  const kvClient = await getKV();
-  if (kvClient) {
-    await kvClient.set(key, value);
+  const client = getRedis();
+  if (client) {
+    await client.set(key, JSON.stringify(value));
   } else {
     memoryStore.set(key, value);
   }
 }
 
 async function del(key: string): Promise<void> {
-  const kvClient = await getKV();
-  if (kvClient) {
-    await kvClient.del(key);
+  const client = getRedis();
+  if (client) {
+    await client.del(key);
   } else {
     memoryStore.delete(key);
   }
@@ -187,23 +196,13 @@ export async function getAndIncrementNextIndex(): Promise<number> {
 
 // ─── Rate Limiting Keys ─────────────────────────────────────
 
-export async function getRateLimitCount(key: string): Promise<number> {
-  try {
-    const count = await get<number>(key);
-    return count || 0;
-  } catch (error) {
-    console.error('Error getting rate limit count:', error);
-    return 0;
-  }
-}
-
 export async function incrementRateLimit(key: string, ttlSeconds: number): Promise<number> {
   try {
-    const kvClient = await getKV();
-    if (kvClient) {
-      const count = await kvClient.incr(key);
+    const client = getRedis();
+    if (client) {
+      const count = await client.incr(key);
       if (count === 1) {
-        await kvClient.expire(key, ttlSeconds);
+        await client.expire(key, ttlSeconds);
       }
       return count;
     } else {
@@ -231,7 +230,9 @@ export async function getRoastCount(): Promise<number> {
 }
 
 // Log storage mode on startup
-if (!hasKV) {
+if (!hasRedis) {
   console.log('⚠️  Running with in-memory storage (data will be lost on restart)');
-  console.log('   Set KV_REST_API_URL and KV_REST_API_TOKEN for persistent storage');
+  console.log('   Set REDIS_URL for persistent storage');
+} else {
+  console.log('✅ Redis configured:', REDIS_URL!.replace(/\/\/.*@/, '//***@'));
 }

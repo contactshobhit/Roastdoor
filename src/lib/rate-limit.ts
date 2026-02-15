@@ -1,39 +1,17 @@
-import { Ratelimit } from '@upstash/ratelimit';
-import { kv } from '@vercel/kv';
+import { incrementRateLimit } from './db';
 import { NextRequest } from 'next/server';
 
 // ═══════════════════════════════════════════════════════════
-// RATE LIMITING — Using Upstash Ratelimit with Vercel KV
+// RATE LIMITING — Simple sliding-window using Redis INCR
 // ═══════════════════════════════════════════════════════════
 
-// Rate limiter for roast generation (10 per hour per IP)
-const generateLimiter = new Ratelimit({
-  redis: kv,
-  limiter: Ratelimit.slidingWindow(10, '1 h'),
-  prefix: 'ratelimit:generate',
-});
-
-// Rate limiter for reactions/replies (60 per hour per IP)
-const interactionLimiter = new Ratelimit({
-  redis: kv,
-  limiter: Ratelimit.slidingWindow(60, '1 h'),
-  prefix: 'ratelimit:interaction',
-});
-
-// Rate limiter for review submissions (30 per hour per IP)
-const reviewLimiter = new Ratelimit({
-  redis: kv,
-  limiter: Ratelimit.slidingWindow(30, '1 h'),
-  prefix: 'ratelimit:review',
-});
+const RATE_LIMITS = {
+  generate: { max: 10, windowSeconds: 3600 },
+  interaction: { max: 60, windowSeconds: 3600 },
+  review: { max: 30, windowSeconds: 3600 },
+} as const;
 
 export type RateLimitType = 'generate' | 'interaction' | 'review';
-
-const limiters: Record<RateLimitType, Ratelimit> = {
-  generate: generateLimiter,
-  interaction: interactionLimiter,
-  review: reviewLimiter,
-};
 
 export interface RateLimitResult {
   success: boolean;
@@ -75,16 +53,17 @@ export async function checkRateLimit(
   type: RateLimitType
 ): Promise<RateLimitResult> {
   const ip = getClientIP(request);
-  const limiter = limiters[type];
+  const config = RATE_LIMITS[type];
+  const key = `ratelimit:${type}:${ip}`;
 
   try {
-    const result = await limiter.limit(ip);
+    const count = await incrementRateLimit(key, config.windowSeconds);
 
     return {
-      success: result.success,
-      limit: result.limit,
-      remaining: result.remaining,
-      reset: result.reset,
+      success: count <= config.max,
+      limit: config.max,
+      remaining: Math.max(0, config.max - count),
+      reset: Date.now() + config.windowSeconds * 1000,
     };
   } catch (error) {
     console.error('Rate limit check failed:', error);

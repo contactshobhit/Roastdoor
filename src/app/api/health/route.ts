@@ -1,5 +1,5 @@
-import { NextResponse } from 'next/server';
-import { getConfiguredProviders } from '@/lib/providers';
+import { NextRequest, NextResponse } from 'next/server';
+import { getConfiguredProviders, testProvider } from '@/lib/providers';
 import { testRedisConnection } from '@/lib/db';
 import type { ProviderName, HealthResponse } from '@/lib/types';
 
@@ -7,15 +7,16 @@ import type { ProviderName, HealthResponse } from '@/lib/types';
 // GET /api/health — Health check and provider status
 // ═══════════════════════════════════════════════════════════
 
-const ALL_PROVIDERS: ProviderName[] = ['gemini', 'grok', 'openai', 'claude', 'perplexity'];
+const ALL_PROVIDERS: ProviderName[] = ['gemini', 'gemini-flash', 'grok', 'openai', 'claude', 'perplexity'];
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
     const configuredProviders = getConfiguredProviders();
 
     // Build provider status
     const providerStatus: Record<ProviderName, 'up' | 'down' | 'unknown'> = {
       gemini: 'unknown',
+      'gemini-flash': 'unknown',
       grok: 'unknown',
       openai: 'unknown',
       claude: 'unknown',
@@ -45,9 +46,20 @@ export async function GET() {
       ? await testRedisConnection()
       : { read: false, write: false, error: 'REDIS_URL not set' };
 
+    // If ?test=true, actually call each configured provider and return real errors
+    const testParam = request.nextUrl.searchParams.get('test');
+    let providerTests: Record<string, { success: boolean; error?: string }> | undefined;
+    if (testParam === 'true') {
+      providerTests = {};
+      for (const p of configuredProviders) {
+        providerTests[p] = await testProvider(p);
+      }
+    }
+
     return NextResponse.json({
       status,
       providers: providerStatus,
+      ...(providerTests ? { providerTests } : {}),
       redis: redisTest,
       timestamp: Date.now(),
     });
@@ -58,6 +70,7 @@ export async function GET() {
         status: 'down',
         providers: {
           gemini: 'unknown',
+          'gemini-flash': 'unknown',
           grok: 'unknown',
           openai: 'unknown',
           claude: 'unknown',

@@ -52,7 +52,7 @@ export const REACTION_LABELS: Record<ReactionType, { emoji: string; label: strin
 };
 
 // LLM Provider types
-export type ProviderName = 'gemini' | 'grok' | 'openai' | 'claude' | 'perplexity';
+export type ProviderName = 'gemini' | 'gemini-flash' | 'grok' | 'openai' | 'claude' | 'perplexity';
 
 export interface ProviderStats {
   totalCalls: number;

@@ -2,6 +2,7 @@ import type { Suggestion, ProviderAdapter, ProviderName } from '../types';
 import { getAndIncrementNextIndex, recordProviderCall } from '../db';
 import { buildPrompt } from '../prompt';
 import { geminiProvider } from './gemini';
+import { geminiFlashProvider } from './gemini-flash';
 import { grokProvider } from './grok';
 import { openaiProvider } from './openai';
 import { claudeProvider } from './claude';
@@ -9,18 +10,19 @@ import { perplexityProvider } from './perplexity';
 
 // ═══════════════════════════════════════════════════════════
 // LLM PROVIDER ROTATION
-// Round-robin across 5 providers with fallback
+// Round-robin across 6 providers with fallback
 // ═══════════════════════════════════════════════════════════
 
 const PROVIDERS: ProviderAdapter[] = [
   geminiProvider,
+  geminiFlashProvider,
   grokProvider,
   openaiProvider,
   claudeProvider,
   perplexityProvider,
 ];
 
-const PROVIDER_ORDER: ProviderName[] = ['gemini', 'grok', 'openai', 'claude', 'perplexity'];
+const PROVIDER_ORDER: ProviderName[] = ['gemini', 'gemini-flash', 'grok', 'openai', 'claude', 'perplexity'];
 
 export interface GenerateResult {
   suggestions: Suggestion[];
@@ -82,7 +84,7 @@ export async function generateWithRotation(
 export function getConfiguredProviders(): ProviderName[] {
   const configured: ProviderName[] = [];
 
-  if (process.env.GEMINI_API_KEY) configured.push('gemini');
+  if (process.env.GEMINI_API_KEY) configured.push('gemini', 'gemini-flash');
   if (process.env.XAI_API_KEY) configured.push('grok');
   if (process.env.OPENAI_API_KEY) configured.push('openai');
   if (process.env.ANTHROPIC_API_KEY) configured.push('claude');

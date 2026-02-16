@@ -139,6 +139,7 @@ const DEFAULT_LLM_STATS: LLMStats = {
   nextIndex: 0,
   providers: {
     gemini: { totalCalls: 0, successes: 0, failures: 0, lastUsed: null },
+    'gemini-flash': { totalCalls: 0, successes: 0, failures: 0, lastUsed: null },
     grok: { totalCalls: 0, successes: 0, failures: 0, lastUsed: null },
     openai: { totalCalls: 0, successes: 0, failures: 0, lastUsed: null },
     claude: { totalCalls: 0, successes: 0, failures: 0, lastUsed: null },
@@ -189,7 +190,7 @@ export async function getAndIncrementNextIndex(): Promise<number> {
   try {
     const stats = await getLLMStats();
     const index = stats.nextIndex;
-    stats.nextIndex = (stats.nextIndex + 1) % 5; // 5 providers
+    stats.nextIndex = (stats.nextIndex + 1) % 6; // 6 providers
     await setLLMStats(stats);
     return index;
   } catch (error) {
